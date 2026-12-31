@@ -236,7 +236,7 @@ function makeParticleField(count,kind){
 function buildGPUAtmospherics(){gpuDust=makeParticleField(720,'dust');gpuMist=makeParticleField(520,'mist');}
 function createWaterFeature(){
  const geometry=new THREE.PlaneGeometry(14,10);
- if(Reflector){try{waterReflector=new Reflector(geometry,{clipBias:.002,textureWidth:512,textureHeight:512,color:0x607586});waterReflector.rotation.x=-Math.PI/2;waterReflector.position.set(18,.035,-58);scene.add(waterReflector);}catch(e){console.warn('Planar reflection unavailable:',e);}}
+ if(Reflector){try{waterReflector=new Reflector(geometry,{clipBias:.002,textureWidth:384,textureHeight:384,color:0x607586});waterReflector.rotation.x=-Math.PI/2;waterReflector.position.set(18,.035,-58);scene.add(waterReflector);}catch(e){console.warn('Planar reflection unavailable:',e);}}
  if(!waterReflector){const fallback=new THREE.Mesh(geometry,new THREE.MeshPhysicalMaterial({color:0x253d49,metalness:.28,roughness:.2,transparent:true,opacity:.78,clearcoat:.8,clearcoatRoughness:.1}));fallback.rotation.x=-Math.PI/2;fallback.position.set(18,.035,-58);scene.add(fallback);}
  const causticMat=new THREE.ShaderMaterial({
   uniforms:{uTime:{value:0}},
@@ -257,7 +257,7 @@ function setupPostProcessing(){
  if(!EffectComposer||!RenderPass||!ShaderPass)return;
  try{
   composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));
-  const highQuality=(navigator.deviceMemory||4)>=4&&innerWidth>900;
+  const highQuality=(navigator.deviceMemory||2)>=6&&(navigator.hardwareConcurrency||2)>=6&&innerWidth>1100;
   if(SSAOPass&&highQuality){try{ssaoPass=new SSAOPass(scene,camera,Math.floor(innerWidth*.7),Math.floor(innerHeight*.7));ssaoPass.kernelRadius=10;ssaoPass.minDistance=.004;ssaoPass.maxDistance=.13;composer.addPass(ssaoPass);}catch(e){console.warn('SSAO disabled:',e);ssaoPass=null;}}
   if(SSRPass&&highQuality&&waterReflector){try{ssrPass=new SSRPass({renderer,scene,camera,width:innerWidth,height:innerHeight,groundReflector:null,selects:null,bouncing:false});ssrPass.maxDistance=10;ssrPass.opacity=.22;ssrPass.thickness=.018;ssrPass.blur=true;composer.addPass(ssrPass);}catch(e){console.warn('SSR disabled:',e);ssrPass=null;}}
   if(AfterimagePass&&highQuality){try{afterimagePass=new AfterimagePass();afterimagePass.uniforms.damp.value=.88;composer.addPass(afterimagePass);}catch(e){console.warn('Motion blur disabled:',e);}}
