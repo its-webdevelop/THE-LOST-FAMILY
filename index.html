@@ -285,9 +285,27 @@ function makeAbandonedVan(x,y,z){
  return g;
 }
 let hunterRig=null;
+function hunterPBR(name,color,roughness,metalness,detail={}){
+ const maps=makeNoiseMaps('hunter-pbr-'+name);
+ const size=128,data=new Uint8Array(size*size*4);
+ const base=Math.round(255*metalness);
+ for(let i=0;i<size*size;i++){const grain=(Math.sin(i*.17)+Math.sin(i*.037))*4;const v=THREE.MathUtils.clamp(base+grain,0,255);data.set([v,v,v,255],i*4);}
+ const metalMap=new THREE.DataTexture(data,size,size,THREE.RGBAFormat,THREE.UnsignedByteType);
+ metalMap.wrapS=metalMap.wrapT=THREE.RepeatWrapping;metalMap.magFilter=THREE.LinearFilter;metalMap.minFilter=THREE.LinearMipmapLinearFilter;metalMap.generateMipmaps=true;metalMap.needsUpdate=true;
+ const material=new THREE.MeshPhysicalMaterial({
+  color, map:maps.map, normalMap:maps.normalMap, normalScale:new THREE.Vector2(detail.normalScale??.42,detail.normalScale??.42),
+  roughness, roughnessMap:maps.roughnessMap, metalness, metalnessMap:metalMap,
+  aoMap:maps.aoMap, aoMapIntensity:detail.ao??.75,
+  bumpMap:maps.map, bumpScale:detail.bump??.012,
+  clearcoat:detail.clearcoat??.08,clearcoatRoughness:detail.clearcoatRoughness??.82,
+  sheen:detail.sheen??.12,sheenRoughness:.92
+ });
+ material.name='Hunter_PBR_'+name;
+ return material;
+}
 function buildHunter(){
  hunter=new THREE.Group();hunter.visible=false;scene.add(hunter);hunter.position.set(17,0,-13);
- const coat=mat('hunterCoat',0x242321,.96),skin=mat('hunterSkin',0x62584b,.92),cloth=mat('hunterCloth',0x111514,1),metal=mat('hunterMetal',0x554a38,.5,.7);
+ const coat=hunterPBR('weathered-coat',0x34312c,.94,.025,{normalScale:.62,bump:.018,ao:.9,sheen:.2}),skin=hunterPBR('ashen-skin',0x62584b,.88,0,{normalScale:.28,bump:.008,ao:.65}),cloth=hunterPBR('hood-cloth',0x171a18,.98,.01,{normalScale:.55,bump:.016,sheen:.24}),metal=hunterPBR('aged-mask-metal',0x554a38,.42,.72,{normalScale:.32,bump:.006,ao:.8,clearcoat:.24,clearcoatRoughness:.38});
  // Hierarchical armature: root -> hips/spine/head, with independent upper/lower limbs.
  const root=new THREE.Bone();root.name='Hunter_Root';
  const hips=new THREE.Bone();hips.name='Hunter_Hips';hips.position.y=.92;root.add(hips);
@@ -318,7 +336,7 @@ function buildHunter(){
  const headShape=new THREE.Mesh(new THREE.SphereGeometry(.29,14,12),skin);headShape.position.set(0,.02,0);headShape.castShadow=true;head.add(headShape);
  const hood=new THREE.Mesh(new THREE.SphereGeometry(.35,14,12,0,Math.PI*2,0,Math.PI*.68),cloth);hood.position.set(0,.1,.015);hood.castShadow=true;head.add(hood);
  const mask=new THREE.Mesh(new THREE.BoxGeometry(.29,.2,.09),metal);mask.position.set(0,-.08,-.24);head.add(mask);
- const eyeMat=mat('hunterEyes',0xc18b53,.2,0,{emissive:0x8b3b13,emissiveIntensity:1.4});
+ const eyeMat=new THREE.MeshPhysicalMaterial({color:0xc18b53,roughness:.2,metalness:.05,emissive:0x8b3b13,emissiveIntensity:1.4,clearcoat:.65});
  for(const side of [-1,1]){const eye=new THREE.Mesh(new THREE.SphereGeometry(.035,8,8),eyeMat);eye.position.set(side*.1,-.025,-.29);head.add(eye)}
  for(const side of [-1,1]){
   const armMesh=new THREE.Mesh(new THREE.CapsuleGeometry(.115,.57,4,8),coat);armMesh.position.y=-.28;armMesh.castShadow=true;limbs[side].arm.add(armMesh);
@@ -326,7 +344,7 @@ function buildHunter(){
   const legMesh=new THREE.Mesh(new THREE.CapsuleGeometry(.145,.56,4,8),cloth);legMesh.position.y=-.28;legMesh.castShadow=true;limbs[side].leg.add(legMesh);
   const boot=new THREE.Mesh(new THREE.BoxGeometry(.27,.16,.4),metal);boot.position.set(0,-.57,-.09);limbs[side].shin.add(boot);
  }
- const lantern=new THREE.Mesh(new THREE.SphereGeometry(.09,10,8),mat('hunterLantern',0xb47735,.3,.15,{emissive:0x8b4a18,emissiveIntensity:1.1}));
+ const lantern=new THREE.Mesh(new THREE.SphereGeometry(.09,10,8),new THREE.MeshPhysicalMaterial({color:0xb47735,roughness:.28,metalness:.48,emissive:0x8b4a18,emissiveIntensity:1.1,clearcoat:.35}));
  lantern.position.set(0,-.58,-.08);limbs[-1].forearm.add(lantern);
  const light=new THREE.PointLight(0xc17d3c,.65,5);light.position.set(0,-.58,-.08);limbs[-1].forearm.add(light);
  hunterRig={root,hips,spine,chest,neck,head,limbs,skeleton,body};
