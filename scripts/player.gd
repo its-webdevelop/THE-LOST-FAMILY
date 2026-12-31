@@ -16,6 +16,9 @@ var mobile_crouch := false
 var mobile_flashlight := false
 var flashlight_on := true
 var is_hidden := false
+var is_crouching := false
+var health := 100
+var damage_cooldown := 0.0
 var camera: Camera3D
 var lamp: SpotLight3D
 var interact_ray: RayCast3D
@@ -143,6 +146,9 @@ func _physics_process(delta: float) -> void:
 	input_2d = input_2d.limit_length(1.0)
 	var direction := (transform.basis * Vector3(input_2d.x, 0, input_2d.y)).normalized()
 	var crouching := Input.is_key_pressed(KEY_CTRL) or mobile_crouch
+	is_crouching = crouching
+	if damage_cooldown > 0.0:
+		damage_cooldown -= delta
 	var running := Input.is_key_pressed(KEY_SHIFT) or mobile_run
 	var target_speed := crouch_speed if crouching else (run_speed if running else walk_speed)
 	if is_hidden:
@@ -179,3 +185,16 @@ func _interact() -> void:
 func _toggle_flashlight() -> void:
 	flashlight_on = not flashlight_on
 	lamp.visible = flashlight_on
+
+func take_damage(amount: int) -> void:
+	if damage_cooldown > 0.0 or health <= 0:
+		return
+	health = maxi(health - amount, 0)
+	damage_cooldown = 1.1
+	if status_label:
+		status_label.text = "AYUSH  •  HEALTH " + str(health) + "%"
+	if health <= 0:
+		velocity = Vector3.ZERO
+		set_physics_process(false)
+		if get_tree().current_scene.has_method("player_caught"):
+			get_tree().current_scene.player_caught()
