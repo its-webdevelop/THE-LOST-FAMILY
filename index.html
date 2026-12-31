@@ -284,24 +284,52 @@ function makeAbandonedVan(x,y,z){
  oil.rotation.x=-Math.PI/2;oil.position.set(0,.015,.1);g.add(oil);
  return g;
 }
+let hunterRig=null;
 function buildHunter(){
  hunter=new THREE.Group();hunter.visible=false;scene.add(hunter);hunter.position.set(17,0,-13);
  const coat=mat('hunterCoat',0x242321,.96),skin=mat('hunterSkin',0x62584b,.92),cloth=mat('hunterCloth',0x111514,1),metal=mat('hunterMetal',0x554a38,.5,.7);
- const torso=addMesh(new THREE.CapsuleGeometry(.38,.9,5,9),coat,hunter,[0,1.55,0]);torso.scale.set(1.05,1.12,.72);
- sphere(hunter,[0,2.55,0],.3,skin,[.9,1.15,.88]);
- addMesh(new THREE.SphereGeometry(.34,12,10,0,Math.PI*2,0,Math.PI*.62),cloth,hunter,[0,2.66,0],[0,0,0],[1.05,1.12,1]);
- box(hunter,[0,2.4,-.255],[.34,.12,.08],cloth);
+ // Hierarchical armature: root -> hips/spine/head, with independent upper/lower limbs.
+ const root=new THREE.Bone();root.name='Hunter_Root';
+ const hips=new THREE.Bone();hips.name='Hunter_Hips';hips.position.y=.92;root.add(hips);
+ const spine=new THREE.Bone();spine.name='Hunter_Spine';spine.position.y=.32;hips.add(spine);
+ const chest=new THREE.Bone();chest.name='Hunter_Chest';chest.position.y=.43;spine.add(chest);
+ const neck=new THREE.Bone();neck.name='Hunter_Neck';neck.position.y=.43;chest.add(neck);
+ const head=new THREE.Bone();head.name='Hunter_Head';head.position.y=.18;neck.add(head);
+ const bones=[root,hips,spine,chest,neck,head],limbs={};
  for(const side of [-1,1]){
-  const arm=addMesh(new THREE.CapsuleGeometry(.12,.72,4,7),coat,hunter,[side*.48,1.58,0],[0,0,side*.12]);hunterParts.push({mesh:arm,phase:side*Math.PI});
-  sphere(hunter,[side*.52,1.08,-.02],.13,skin);
-  const leg=addMesh(new THREE.CapsuleGeometry(.14,.68,4,7),cloth,hunter,[side*.2,.52,0]);hunterParts.push({mesh:leg,phase:side*Math.PI+Math.PI/2});
+  const arm=new THREE.Bone();arm.name=side<0?'Hunter_LeftArm':'Hunter_RightArm';arm.position.set(side*.39,.25,0);chest.add(arm);
+  const forearm=new THREE.Bone();forearm.name=side<0?'Hunter_LeftForearm':'Hunter_RightForearm';forearm.position.y=-.48;arm.add(forearm);
+  const leg=new THREE.Bone();leg.name=side<0?'Hunter_LeftLeg':'Hunter_RightLeg';leg.position.set(side*.19,-.12,0);hips.add(leg);
+  const shin=new THREE.Bone();shin.name=side<0?'Hunter_LeftShin':'Hunter_RightShin';shin.position.y=-.48;leg.add(shin);
+  bones.push(arm,forearm,leg,shin);limbs[side]={arm,forearm,leg,shin};
  }
- box(hunter,[0,2.48,-.275],[.28,.22,.06],metal);
+ const bodyGeo=new THREE.CapsuleGeometry(.39,.92,6,12);
+ const pos=bodyGeo.attributes.position,skinIndices=[],skinWeights=[];
+ for(let i=0;i<pos.count;i++){
+  const y=pos.getY(i),x=Math.abs(pos.getX(i));let bi=1;
+  if(y>1.05)bi=3;else if(y>.65)bi=2;else if(y>.2)bi=1;
+  skinIndices.push(bi,bi,0,0);skinWeights.push(1,0,0,0);
+ }
+ bodyGeo.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(skinIndices,4));
+ bodyGeo.setAttribute('skinWeight',new THREE.Float32BufferAttribute(skinWeights,4));
+ const body=new THREE.SkinnedMesh(bodyGeo,coat);body.name='Hunter_SkinnedBody';body.castShadow=true;body.receiveShadow=true;
+ const skeleton=new THREE.Skeleton(bones);body.add(root);body.bind(skeleton);hunter.add(body);
+ // Bone-attached clothing, hood, mask and boots follow the armature.
+ const headShape=new THREE.Mesh(new THREE.SphereGeometry(.29,14,12),skin);headShape.position.set(0,.02,0);headShape.castShadow=true;head.add(headShape);
+ const hood=new THREE.Mesh(new THREE.SphereGeometry(.35,14,12,0,Math.PI*2,0,Math.PI*.68),cloth);hood.position.set(0,.1,.015);hood.castShadow=true;head.add(hood);
+ const mask=new THREE.Mesh(new THREE.BoxGeometry(.29,.2,.09),metal);mask.position.set(0,-.08,-.24);head.add(mask);
  const eyeMat=mat('hunterEyes',0xc18b53,.2,0,{emissive:0x8b3b13,emissiveIntensity:1.4});
- for(const side of [-1,1])sphere(hunter,[side*.105,2.52,-.315],.035,eyeMat);
- box(hunter,[0,1.04,-.16],[.24,.12,.25],metal);
- const lantern=sphere(hunter,[.62,1.1,-.12],.09,mat('hunterLantern',0xb47735,.3,.15,{emissive:0x8b4a18,emissiveIntensity:1.1}));
- const light=new THREE.PointLight(0xc17d3c,.65,5);light.position.set(.62,1.12,-.12);hunter.add(light);
+ for(const side of [-1,1]){const eye=new THREE.Mesh(new THREE.SphereGeometry(.035,8,8),eyeMat);eye.position.set(side*.1,-.025,-.29);head.add(eye)}
+ for(const side of [-1,1]){
+  const armMesh=new THREE.Mesh(new THREE.CapsuleGeometry(.115,.57,4,8),coat);armMesh.position.y=-.28;armMesh.castShadow=true;limbs[side].arm.add(armMesh);
+  const hand=new THREE.Mesh(new THREE.SphereGeometry(.12,9,8),skin);hand.position.y=-.57;limbs[side].forearm.add(hand);
+  const legMesh=new THREE.Mesh(new THREE.CapsuleGeometry(.145,.56,4,8),cloth);legMesh.position.y=-.28;legMesh.castShadow=true;limbs[side].leg.add(legMesh);
+  const boot=new THREE.Mesh(new THREE.BoxGeometry(.27,.16,.4),metal);boot.position.set(0,-.57,-.09);limbs[side].shin.add(boot);
+ }
+ const lantern=new THREE.Mesh(new THREE.SphereGeometry(.09,10,8),mat('hunterLantern',0xb47735,.3,.15,{emissive:0x8b4a18,emissiveIntensity:1.1}));
+ lantern.position.set(0,-.58,-.08);limbs[-1].forearm.add(lantern);
+ const light=new THREE.PointLight(0xc17d3c,.65,5);light.position.set(0,-.58,-.08);limbs[-1].forearm.add(light);
+ hunterRig={root,hips,spine,chest,neck,head,limbs,skeleton,body};
 }
 function trimStone(){return mat('stoneTop',0x77705f,1)}
 function woodBase(){return mat('woodbase',0x30271e,1)}
@@ -493,7 +521,18 @@ function updateHunter(dt){
   hunter.rotation.y=Math.sin(clock.elapsedTime*.4)*.5;
  }
  hunter.position.y=Math.sin(clock.elapsedTime*3)*.025;
- hunterParts.forEach(p=>{p.mesh.rotation.x=hunterMode==='chasing'?Math.sin(clock.elapsedTime*8+p.phase)*.65:Math.sin(clock.elapsedTime*1.5+p.phase)*.035;});
+ if(hunterRig){
+  const moving=hunterMode==='chasing',speed=moving?9.2:1.7,t=clock.elapsedTime*speed,amp=moving?.72:.045;
+  const L=hunterRig.limbs[-1],R=hunterRig.limbs[1];
+  L.leg.rotation.x=Math.sin(t)*amp;R.leg.rotation.x=Math.sin(t+Math.PI)*amp;
+  L.shin.rotation.x=Math.max(0,-Math.sin(t))*amp*.8;R.shin.rotation.x=Math.max(0,-Math.sin(t+Math.PI))*amp*.8;
+  L.arm.rotation.x=Math.sin(t+Math.PI)*amp*.72;R.arm.rotation.x=Math.sin(t)*amp*.72;
+  L.forearm.rotation.x=-.12+Math.max(0,Math.sin(t))*amp*.25;R.forearm.rotation.x=-.12+Math.max(0,Math.sin(t+Math.PI))*amp*.25;
+  hunterRig.spine.rotation.x=moving?-.12:Math.sin(clock.elapsedTime*1.2)*.025;
+  hunterRig.spine.rotation.z=moving?Math.sin(t)*.045:0;
+  hunterRig.head.rotation.y=Math.sin(clock.elapsedTime*1.1)*.12;
+  hunterRig.head.rotation.x=Math.sin(clock.elapsedTime*1.7)*.035;
+ }
  if(dist<1.55&&hunterCooldown<=0){
   hunterCooldown=4;player.pos.set(0,0,7);player.sanity=Math.max(20,player.sanity-18);
   hunter.position.set(17,0,-13);hunterMode='searching';
