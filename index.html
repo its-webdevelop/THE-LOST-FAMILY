@@ -441,8 +441,24 @@ function setupPostProcessing(){
   if(SSAOPass&&highQuality){try{ssaoPass=new SSAOPass(scene,camera,Math.floor(innerWidth*.7),Math.floor(innerHeight*.7));ssaoPass.kernelRadius=10;ssaoPass.minDistance=.004;ssaoPass.maxDistance=.13;composer.addPass(ssaoPass);}catch(e){console.warn('SSAO disabled:',e);ssaoPass=null;}}
   if(SSRPass&&highQuality&&waterReflector){try{ssrPass=new SSRPass({renderer,scene,camera,width:innerWidth,height:innerHeight,groundReflector:null,selects:null,bouncing:false});ssrPass.maxDistance=10;ssrPass.opacity=.22;ssrPass.thickness=.018;ssrPass.blur=true;composer.addPass(ssrPass);}catch(e){console.warn('SSR disabled:',e);ssrPass=null;}}
   if(AfterimagePass&&highQuality){try{afterimagePass=new AfterimagePass();afterimagePass.uniforms.damp.value=.88;composer.addPass(afterimagePass);}catch(e){console.warn('Motion blur disabled:',e);}}
-  if(UnrealBloomPass){bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),graphicsPreset==='Performance'?.22:.48,.28,.86);composer.addPass(bloomPass);}
-  colorGradePass=new ShaderPass(ColorGradeShader);composer.addPass(colorGradePass);composer.setSize(innerWidth,innerHeight);
+  if(UnrealBloomPass){
+   const mobile=innerWidth<760||/Android|iPhone|iPad/i.test(navigator.userAgent);
+   const strength=graphicsPreset==='Performance'?.16:graphicsPreset==='Cinematic'?.62:mobile?.30:.44;
+   bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),strength,.34,.78);
+   bloomPass.threshold=graphicsPreset==='Cinematic'?.72:.84;
+   bloomPass.radius=graphicsPreset==='Cinematic'?.48:.28;
+   composer.addPass(bloomPass);
+  }
+  colorGradePass=new ShaderPass(ColorGradeShader);
+  // Cold moonlit shadows, restrained saturation and warm lantern highlights.
+  const grade=colorGradePass.uniforms;
+  grade.uContrast.value=graphicsPreset==='Cinematic'?1.16:1.10;
+  grade.uSaturation.value=graphicsPreset==='Cinematic'?.78:.84;
+  grade.uWarmth.value=graphicsPreset==='Cinematic'?.045:.025;
+  grade.uExposure.value=graphicsPreset==='Performance'?1.0:1.025;
+  grade.uVignette.value=graphicsPreset==='Cinematic'?.31:.24;
+  grade.uGrain.value=graphicsPreset==='Cinematic'?.009:.006;
+  composer.addPass(colorGradePass);composer.setSize(innerWidth,innerHeight);
  }catch(e){console.warn('Post-processing fallback:',e);composer=null;}
 }
 function loadBlenderGLB(url,options={}){
@@ -634,7 +650,21 @@ function cycleGraphics(){
  renderer.shadowMap.enabled=graphicsPreset!=='Performance';
  renderer.shadowMap.needsUpdate=true;
  renderer.toneMappingExposure=graphicsPreset==='Cinematic'?1.18:graphicsPreset==='Performance'?1.06:1.12;
- if(bloomPass)bloomPass.strength=graphicsPreset==='Performance'?.22:graphicsPreset==='Cinematic'?.58:.42;
+ if(bloomPass){
+  const mobile=innerWidth<760||/Android|iPhone|iPad/i.test(navigator.userAgent);
+  bloomPass.strength=graphicsPreset==='Performance'?.16:graphicsPreset==='Cinematic'?.62:mobile?.30:.44;
+  bloomPass.threshold=graphicsPreset==='Cinematic'?.72:.84;
+  bloomPass.radius=graphicsPreset==='Cinematic'?.48:.28;
+ }
+ if(colorGradePass){
+  const g=colorGradePass.uniforms;
+  g.uContrast.value=graphicsPreset==='Cinematic'?1.16:1.10;
+  g.uSaturation.value=graphicsPreset==='Cinematic'?.78:.84;
+  g.uWarmth.value=graphicsPreset==='Cinematic'?.045:.025;
+  g.uExposure.value=graphicsPreset==='Performance'?1.0:1.025;
+  g.uVignette.value=graphicsPreset==='Cinematic'?.31:.24;
+  g.uGrain.value=graphicsPreset==='Cinematic'?.009:.006;
+ }
  if(composer)composer.setSize(innerWidth,innerHeight);
  resizeWaterReflection();
  showToast('Graphics preset: '+graphicsPreset,1800);
