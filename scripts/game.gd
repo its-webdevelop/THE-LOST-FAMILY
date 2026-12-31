@@ -266,3 +266,8 @@ func show_message(text: String) -> void:
 		if is_instance_valid(message_label) and token == message_token:
 			message_label.text = ""
 	)
+
+func player_caught() -> void:
+	show_message("THE WATCHER CAUGHT YOU.\nTHE VILLAGE HAS CLAIMED ANOTHER SOUL...")
+	await get_tree().create_timer(3.2).timeout
+	get_tree().reload_current_scene()
