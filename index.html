@@ -108,7 +108,7 @@ h1{font-family:Georgia,serif;font-weight:400;letter-spacing:.1em;font-size:clamp
   <p class="lobby-tagline">Every home hides a memory. Every memory hides a monster.</p>
   <p class="lobby-story">You are Ayush. A photograph has led you to a forgotten village where the lights still flicker, doors are left open, and something follows the sound of your footsteps. Search for your family. Stay out of sight. Do not let the hunter find you.</p>
   <div class="lobby-meta"><span class="lobby-chip">Chapter 01 · The Village</span><span class="lobby-chip">First-person horror</span><span class="lobby-chip">Headphones recommended</span></div>
-  <div class="lobby-actions"><button class="action" id="startBtn">▶ &nbsp; Start nightmare</button><button class="action secondary" id="audioBtn">Audio: on</button></div>
+  <div class="lobby-actions"><button class="action" id="startBtn" type="button">▶ &nbsp; Start nightmare</button><button class="action secondary" id="audioBtn">Audio: on</button></div>
  </section>
  <aside class="lobby-side">
   <div class="lobby-card"><small>01 / Your objective</small><strong>Find the lost truth</strong><p>Explore the abandoned village, collect clues and unlock the temple gate.</p></div>
@@ -517,19 +517,28 @@ function updatePlayer(dt){
  camera.position.set(player.pos.x,1.68,player.pos.z);camera.rotation.set(player.pitch,player.yaw,0,'YXZ');
 }
 function updateUI(){const o=nearestInteractable();if(o){ui.prompt.style.display='block';ui.prompt.textContent='[ E ]  '+(o.kind==='gate'?'Inspect temple gate':'Pick up '+o.name);}else ui.prompt.style.display='none'}
+let animationLoopRunning=false;
 function animate(){
- requestAnimationFrame(animate);if(!started||paused||journalOpen)return;
- const dt=Math.min(clock.getDelta(),.04);updatePlayer(dt);updateWatcher(dt);updateHunter(dt);updateUI();
- effects.forEach(e=>{e.phase+=dt;e.light.intensity=e.base*(.88+.12*Math.sin(e.phase*7)+.05*Math.sin(e.phase*19))});
- const t=clock.elapsedTime;
- if(atmosphereDome)atmosphereDome.position.set(player.pos.x,player.pos.y,player.pos.z);
- if(cloudDome)cloudDome.position.set(player.pos.x,player.pos.y,player.pos.z);
- if(cloudTimeUniform)cloudTimeUniform.value=t;
- if(gpuDust){gpuDust.points.position.set(player.pos.x,0,player.pos.z);gpuDust.uniform.value=t;}
- if(gpuMist){gpuMist.points.position.set(player.pos.x,0,player.pos.z);gpuMist.uniform.value=t;}
- if(causticTimeUniform)causticTimeUniform.value=t;
- if(colorGradePass)colorGradePass.uniforms.uTime.value=t;
- if(composer)composer.render();else renderer.render(scene,camera);
+ if(animationLoopRunning)return;animationLoopRunning=true;
+ const frame=()=>{
+  requestAnimationFrame(frame);
+  if(!started||paused||journalOpen)return;
+  try{
+   const dt=Math.min(clock.getDelta(),.04);updatePlayer(dt);updateWatcher(dt);updateHunter(dt);updateUI();
+   effects.forEach(e=>{e.phase+=dt;e.light.intensity=e.base*(.88+.12*Math.sin(e.phase*7)+.05*Math.sin(e.phase*19))});
+   const t=clock.elapsedTime;
+   if(atmosphereDome)atmosphereDome.position.set(player.pos.x,player.pos.y,player.pos.z);
+   if(cloudDome)cloudDome.position.set(player.pos.x,player.pos.y,player.pos.z);
+   if(cloudTimeUniform)cloudTimeUniform.value=t;
+   if(gpuDust){gpuDust.points.position.set(player.pos.x,0,player.pos.z);gpuDust.uniform.value=t;}
+   if(gpuMist){gpuMist.points.position.set(player.pos.x,0,player.pos.z);gpuMist.uniform.value=t;}
+   if(causticTimeUniform)causticTimeUniform.value=t;
+   if(colorGradePass)colorGradePass.uniforms.uTime.value=t;
+   try{if(composer)composer.render();else renderer.render(scene,camera)}
+   catch(renderError){console.warn('Post-processing failed; using direct renderer.',renderError);composer=null;renderer.render(scene,camera)}
+  }catch(frameError){console.error('Game frame error:',frameError);showToast('Game paused by an error. Please reload.',4000);paused=true;ui.pause.style.display='flex'}
+ };
+ requestAnimationFrame(frame);
 }
 function cycleGraphics(){
  const order=['Auto','Performance','Balanced','Cinematic'];
@@ -544,7 +553,20 @@ function cycleGraphics(){
  if(composer)composer.setSize(innerWidth,innerHeight);
  showToast('Graphics preset: '+graphicsPreset,1800);
 }
-function startGame(){started=true;ui.menu.style.display='none';paused=false;clock.start();startAudio();if(innerWidth>700)renderer.domElement.requestPointerLock?.();showToast('The village is silent. Keep moving.',3000);animate()}
+function startGame(){
+ if(started)return;
+ try{
+  if(!scene||!camera||!renderer||!clock)throw new Error('The 3D world is not ready yet.');
+  started=true;paused=false;ui.menu.style.display='none';ui.pause.style.display='none';
+  clock.start();startAudio();
+  if(innerWidth>700&&renderer.domElement.requestPointerLock){try{renderer.domElement.requestPointerLock()}catch(lockError){console.warn('Pointer lock unavailable:',lockError)}}
+  showToast('The village is silent. Keep moving.',3000);animate();
+ }catch(startError){
+  started=false;ui.menu.style.display='flex';
+  console.error('Could not enter village:',startError);
+  showToast('Could not enter village. Reload and try again.',4500);
+ }
+}
 function pauseGame(){if(!started||journalOpen)return;paused=true;ui.pause.style.display='flex';if(document.pointerLockElement)document.exitPointerLock()}
 function resumeGame(){paused=false;ui.pause.style.display='none';clock.getDelta();if(innerWidth>700)renderer.domElement.requestPointerLock?.();else clock.start()}
 function restartGame(){location.reload()}
