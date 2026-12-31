@@ -85,9 +85,9 @@ const {EffectComposer,RenderPass,UnrealBloomPass,SSAOPass,ShaderPass,AfterimageP
 
 const $=id=>document.getElementById(id);
 const ui={menu:$('menu'),pause:$('pause'),journal:$('journal'),objective:$('objectiveText'),prompt:$('prompt'),toast:$('toast'),game:$('game')};
-let scene,camera,renderer,clock,flashlight,watcher,watcherLight,gate,gateBars=[],audioCtx=null,ambience=null;
+let scene,camera,renderer,clock,flashlight,watcher,watcherLight,hunter,hunterParts=[],gate,gateBars=[],audioCtx=null,ambience=null;
 let atmosphereDome,cloudDome,gpuDust,gpuMist,waterCaustics,waterReflector,composer,ssaoPass,ssrPass,afterimagePass,bloomPass,colorGradePass,skyTimeUniform,cloudTimeUniform,causticTimeUniform;
-let started=false,paused=false,journalOpen=false,audioOn=true,flashOn=true,hasDiary=false,hasKey=false,gateOpen=false,watcherAwake=false,watcherSeen=false,chapterDone=false;
+let started=false,paused=false,journalOpen=false,audioOn=true,flashOn=true,hasDiary=false,hasKey=false,gateOpen=false,watcherAwake=false,watcherSeen=false,hunterAwake=false,chapterDone=false;\nlet hunterCooldown=0,hunterMode='waiting';
 const keys={},interactables=[],colliders=[],decor=[],effects=[];
 const player={pos:new THREE.Vector3(0,0,7),yaw:0,pitch:0,velocity:new THREE.Vector3(),speed:4.2,run:6.5,sanity:100};
 const raycaster=new THREE.Raycaster();const center=new THREE.Vector2(0,0);
@@ -187,6 +187,63 @@ function makeWell(x,z){
  for(const x2 of [-1.05,1.05])box(g,[x2,2.3,0],[.18,2.2,.18],woodBase());
  box(g,[0,3.35,0],[2.7,.18,.25],woodBase());const bucket=cylinder(g,[.45,.3,0],.25,.2,.5,mat('bucket',0x332a20,1),8);bucket.rotation.z=.1;
  return g;
+}
+function makeAbandonedVan(x,y,z){
+ const g=new THREE.Group();g.position.set(x,y,z);scene.add(g);
+ const paint=mat('vanPaint',0x59605b,.72,.28),darkPaint=mat('vanRust',0x34251d,.92,.12),glass=mat('vanGlass',0x111b20,.2,.55,{transparent:true,opacity:.82}),rubber=mat('vanRubber',0x101214,1),steel=mat('vanSteel',0x55534b,.48,.72),lamp=mat('vanLamp',0xc9b58a,.24,.1,{emissive:0x493a20,emissiveIntensity:.55});
+ box(g,[0,1.45,0],[4.35,1.85,6.2],paint);
+ box(g,[0,2.35,-1.55],[4.25,1.55,2.8],paint);
+ box(g,[0,1.05,1.1],[4.42,.42,3.85],darkPaint);
+ box(g,[0,2.03,1.62],[4.38,.055,2.6],darkPaint);
+ box(g,[0,2.78,-3.0],[3.35,.92,.08],glass,[-.12,0,0]);
+ for(const side of [-1,1]){
+  box(g,[side*2.17,2.55,-1.45],[.06,.95,2.2],glass);
+  box(g,[side*2.2,1.65,-1.45],[.08,.1,2.4],steel);
+  box(g,[side*2.2,1.85,1.25],[.08,.95,2.7],darkPaint);
+  box(g,[side*2.24,1.1,-1.9],[.14,.22,.65],steel);
+  for(const wz of [-2.1,2.15]){
+   const wheel=cylinder(g,[side*2.02,.68,wz],.68,.68,.34,rubber,16);wheel.rotation.z=Math.PI/2;
+   const hub=cylinder(g,[side*2.22,.68,wz],.31,.31,.36,steel,12);hub.rotation.z=Math.PI/2;
+  }
+ }
+ for(const hx of [-1.45,1.45]){
+  box(g,[hx,1.72,-3.13],[.62,.36,.08],lamp);
+  box(g,[hx,1.22,-3.14],[.72,.18,.12],steel);
+ }
+ box(g,[0,1.28,-3.17],[1.65,.28,.12],steel);
+ for(let i=0;i<7;i++)box(g,[0,1.3,-3.25],[.055,.22,.06],darkPaint);
+ box(g,[0,2.02,3.12],[4.2,1.35,.08],darkPaint);
+ box(g,[-1.05,2.05,3.19],[.045,1.25,.05],steel);
+ box(g,[1.05,2.05,3.19],[.045,1.25,.05],steel);
+ for(let i=0;i<12;i++){
+  const side=i%2?1:-1,zz=rand(-2.7,2.7),yy=rand(1.05,2.5);
+  box(g,[side*2.205,yy,zz],[.018,rand(.12,.42),rand(.12,.48)],darkPaint,[rand(-.2,.2),0,rand(-.3,.3)]);
+ }
+ const rack=mat('vanRack',0x252a29,.55,.7);
+ for(const zz of [-2.1,1.9])box(g,[0,3.18,zz],[3.7,.08,.12],rack);
+ box(g,[0,3.28,-.1],[.12,.22,4.2],rack);
+ const oil=new THREE.Mesh(new THREE.CircleGeometry(3.4,24),new THREE.MeshBasicMaterial({color:0x080d10,transparent:true,opacity:.42,depthWrite:false}));
+ oil.rotation.x=-Math.PI/2;oil.position.set(0,.015,.1);g.add(oil);
+ return g;
+}
+function buildHunter(){
+ hunter=new THREE.Group();hunter.visible=false;scene.add(hunter);hunter.position.set(17,0,-13);
+ const coat=mat('hunterCoat',0x242321,.96),skin=mat('hunterSkin',0x62584b,.92),cloth=mat('hunterCloth',0x111514,1),metal=mat('hunterMetal',0x554a38,.5,.7);
+ const torso=addMesh(new THREE.CapsuleGeometry(.38,.9,5,9),coat,hunter,[0,1.55,0]);torso.scale.set(1.05,1.12,.72);
+ sphere(hunter,[0,2.55,0],.3,skin,[.9,1.15,.88]);
+ addMesh(new THREE.SphereGeometry(.34,12,10,0,Math.PI*2,0,Math.PI*.62),cloth,hunter,[0,2.66,0],[0,0,0],[1.05,1.12,1]);
+ box(hunter,[0,2.4,-.255],[.34,.12,.08],cloth);
+ for(const side of [-1,1]){
+  const arm=addMesh(new THREE.CapsuleGeometry(.12,.72,4,7),coat,hunter,[side*.48,1.58,0],[0,0,side*.12]);hunterParts.push({mesh:arm,phase:side*Math.PI});
+  sphere(hunter,[side*.52,1.08,-.02],.13,skin);
+  const leg=addMesh(new THREE.CapsuleGeometry(.14,.68,4,7),cloth,hunter,[side*.2,.52,0]);hunterParts.push({mesh:leg,phase:side*Math.PI+Math.PI/2});
+ }
+ box(hunter,[0,2.48,-.275],[.28,.22,.06],metal);
+ const eyeMat=mat('hunterEyes',0xc18b53,.2,0,{emissive:0x8b3b13,emissiveIntensity:1.4});
+ for(const side of [-1,1])sphere(hunter,[side*.105,2.52,-.315],.035,eyeMat);
+ box(hunter,[0,1.04,-.16],[.24,.12,.25],metal);
+ const lantern=sphere(hunter,[.62,1.1,-.12],.09,mat('hunterLantern',0xb47735,.3,.15,{emissive:0x8b4a18,emissiveIntensity:1.1}));
+ const light=new THREE.PointLight(0xc17d3c,.65,5);light.position.set(.62,1.12,-.12);hunter.add(light);
 }
 function trimStone(){return mat('stoneTop',0x77705f,1)}
 function woodBase(){return mat('woodbase',0x30271e,1)}
@@ -321,8 +378,7 @@ function buildWorld(){
  // ambient detail: bones, broken cart, rocks
  const stone=mat('debris',0x46443b,1),rust=mat('cart',0x332b22,1);
  for(let i=0;i<25;i++){const x=rand(-18,18),z=rand(-70,10);if(Math.abs(x)<5)continue;const r=addMesh(new THREE.DodecahedronGeometry(rand(.18,.5),0),stone,scene,[x,rand(.12,.27),z],[rand(0,2),rand(0,3),rand(0,2)],[1,.55,.8]);r.castShadow=false;}
- const cart=new THREE.Group();cart.position.set(15,0,-5);scene.add(cart);box(cart,[0,.9,0],[2.8,.25,1.5],rust,[0,0,-.12]);for(const x of [-1,1]){const wheel=cylinder(cart,[x,.5,-.55],.45,.45,.16,mat('wheel',0x171615,1),12);wheel.rotation.x=Math.PI/2;}
- // watcher hidden until clue found
+ makeAbandonedVan(15,0,-5);\n buildHunter();\n // watcher hidden until clue found
  watcher=new THREE.Group();watcher.visible=false;scene.add(watcher);
  const shadow=mat('watcherBody',0x030507,1,0,{emissive:0x020405});const head= sphere(watcher,[0,2.65,0],.32,shadow,[.85,1.15,.8]);const torso=addMesh(new THREE.CapsuleGeometry(.34,.95,4,8),shadow,watcher,[0,1.55,0]);torso.scale.set(.9,1.1,.55);
  for(const x of [-.16,.16]){const leg=addMesh(new THREE.CylinderGeometry(.09,.12,1.1,7),shadow,watcher,[x,.55,0]);}
@@ -338,7 +394,7 @@ function toggleAudio(){audioOn=!audioOn;$('audioBtn').textContent='Audio: '+(aud
 function toggleFlash(){flashOn=!flashOn;flashlight.visible=flashOn;playTone(flashOn?540:250,.08,'square',.02);showToast(flashOn?'Flashlight on':'Flashlight off',900)}
 function nearestInteractable(){let best=null,dist=999;for(const o of interactables){if(o.found)continue;const d=player.pos.distanceTo(o.pos);if(d<o.range&&d<dist){best=o;dist=d}}return best}
 function interact(){const o=nearestInteractable();if(!o)return;
- if(o.kind==='diary'){o.found=true;hasDiary=true;playTone(520,.18);openJournal('A page from the family diary','12 October','If anyone finds this, please do not enter the old house after sunset. Mother says the child is still upstairs. Father has locked the temple gate. He hid the key near the old well. I can hear someone walking outside, but there are no footprints in the dust.');setObjective('Find the rusty key near the old well.');watcherAwake=true;watcher.visible=true;showToast('Clue found · The Watcher has noticed you.');}
+ if(o.kind==='diary'){o.found=true;hasDiary=true;playTone(520,.18);openJournal('A page from the family diary','12 October','If anyone finds this, please do not enter the old house after sunset. Mother says the child is still upstairs. Father has locked the temple gate. He hid the key near the old well. I can hear someone walking outside, but there are no footprints in the dust.');setObjective('Find the rusty key near the old well.');watcherAwake=true;watcher.visible=true;hunterAwake=true;hunter.visible=true;hunterMode='searching';showToast('Clue found · Someone has stepped out of the delivery van.',3200);}
  else if(o.kind==='key'){o.found=true;hasKey=true;playTone(720,.16);showToast('Rusty key collected. Something moved in the fog.');setObjective('Return to the temple gate and unlock it.');}
  else if(o.kind==='gate'){if(hasDiary&&hasKey&&!gateOpen){gateOpen=true;playTone(180,.6,'sawtooth',.05);showToast('The temple gate groans open…');setObjective('The entrance is open. Step inside to continue.');gateBars.forEach((b,i)=>{b.visible=false});gate.position.y=-.3;chapterDone=true;setTimeout(()=>{openJournal('Chapter I · End','The gate remembers','The iron gate opens into darkness. A cold wind rises from the temple steps. Somewhere beyond the stone walls, a child whispers your name.\n\nCHAPTER I COMPLETE\n\nThe story continues in Chapter II: The Haunted House.');},1100);}else if(!hasDiary)showToast('The gate is sealed. Find the family diary first.');else if(!hasKey)showToast('The lock is old. Find the rusty key near the well.');else showToast('The gate is open.');}
 }
@@ -359,6 +415,35 @@ function updateWatcher(dt){if(!watcherAwake||chapterDone)return;watcherTimer+=dt
  if(dist<4.8){watcher.visible=false;player.sanity=Math.max(55,player.sanity-9);showToast('A cold breath brushes your neck.',2200);playTone(75,.65,'sawtooth',.04);setWatcherPosition();}
  else if(dot>.985&&dist<24){watcher.userData.appear=(watcher.userData.appear||0)+dt;if(watcher.userData.appear>2.2){watcher.visible=false;watcherSeen=true;showToast('The figure is gone. It was never there.',2500);}}
 }
+function updateHunter(dt){
+ if(!hunterAwake||chapterDone||!hunter)return;
+ hunterCooldown=Math.max(0,hunterCooldown-dt);
+ const delta=player.pos.clone().sub(hunter.position);delta.y=0;const dist=delta.length();
+ const toward=delta.clone().normalize();
+ const playerRunning=keys.ShiftLeft||keys.ShiftRight||touchRun;
+ const playerFacing=new THREE.Vector3(-Math.sin(player.yaw),0,-Math.cos(player.yaw));
+ const canSee=playerFacing.dot(toward.clone().negate())>-.15;
+ const hearsPlayer=playerRunning&&dist<29;
+ if((dist<19&&canSee)||hearsPlayer)hunterMode='chasing';
+ else if(dist>27&&hunterMode==='chasing')hunterMode='searching';
+ if(hunterMode==='chasing'&&dist>.1){
+  hunter.lookAt(player.pos.x,0,player.pos.z);
+  hunter.position.addScaledVector(toward,(dist<8?3.25:2.25)*dt);
+ }else{
+  hunter.position.x=17+Math.sin(clock.elapsedTime*.32)*1.4;
+  hunter.position.z=-13+Math.cos(clock.elapsedTime*.25)*1.2;
+  hunter.rotation.y=Math.sin(clock.elapsedTime*.4)*.5;
+ }
+ hunter.position.y=Math.sin(clock.elapsedTime*3)*.025;
+ hunterParts.forEach(p=>{p.mesh.rotation.x=hunterMode==='chasing'?Math.sin(clock.elapsedTime*8+p.phase)*.65:Math.sin(clock.elapsedTime*1.5+p.phase)*.035;});
+ if(dist<1.55&&hunterCooldown<=0){
+  hunterCooldown=4;player.pos.set(0,0,7);player.sanity=Math.max(20,player.sanity-18);
+  hunter.position.set(17,0,-13);hunterMode='searching';
+  $('flash').style.opacity='.85';setTimeout(()=>$('flash').style.opacity='0',180);
+  showToast('He caught your scent. You escaped, but barely. Keep quiet and watch the fog.',3200);
+  playTone(58,.8,'sawtooth',.055);
+ }
+}
 function collision(next){const r=.42;for(const c of colliders){if(Math.abs(next.x-c.x)<c.w/2+r&&Math.abs(next.z-c.z)<c.d/2+r)return true;}return false}
 function updatePlayer(dt){
  const forward=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-(touchMove.y||0);
@@ -376,7 +461,7 @@ function updatePlayer(dt){
 function updateUI(){const o=nearestInteractable();if(o){ui.prompt.style.display='block';ui.prompt.textContent='[ E ]  '+(o.kind==='gate'?'Inspect temple gate':'Pick up '+o.name);}else ui.prompt.style.display='none'}
 function animate(){
  requestAnimationFrame(animate);if(!started||paused||journalOpen)return;
- const dt=Math.min(clock.getDelta(),.04);updatePlayer(dt);updateWatcher(dt);updateUI();
+ const dt=Math.min(clock.getDelta(),.04);updatePlayer(dt);updateWatcher(dt);updateHunter(dt);updateUI();
  effects.forEach(e=>{e.phase+=dt;e.light.intensity=e.base*(.88+.12*Math.sin(e.phase*7)+.05*Math.sin(e.phase*19))});
  const t=clock.elapsedTime;
  if(atmosphereDome)atmosphereDome.position.set(player.pos.x,player.pos.y,player.pos.z);
