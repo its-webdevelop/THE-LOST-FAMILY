@@ -86,12 +86,54 @@ const raycaster=new THREE.Raycaster();const center=new THREE.Vector2(0,0);
 const tempV=new THREE.Vector3();
 const mats={};
 const rand=(a,b)=>a+Math.random()*(b-a);
-function mat(name,color,rough=.9,metal=0,extra={}){if(mats[name])return mats[name];const m=new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal,...extra});mats[name]=m;return m}
-function addMesh(geo,material,parent=scene,pos=[0,0,0],rot=[0,0,0],scale=[1,1,1]){const o=new THREE.Mesh(geo,material);o.position.set(...pos);o.rotation.set(...rot);o.scale.set(...scale);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
+
+function makeNoiseMaps(seedName){
+ const size=128,total=size*size,height=new Float32Array(total);let seed=0;
+ for(const ch of seedName)seed=(seed*31+ch.charCodeAt(0))>>>0;
+ const hash=(x,y)=>{const v=Math.sin((x+seed*.001)*127.1+(y-seed*.002)*311.7)*43758.5453;return v-Math.floor(v)};
+ for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+  const u=x/size,v=y/size;
+  height[y*size+x]=.5+Math.sin((u*5+seed*.0001)*Math.PI*2)*Math.sin((v*4-seed*.00013)*Math.PI*2)*.17+Math.sin((u*17+v*11+seed*.00021)*Math.PI*2)*.11+(hash(x,y)-.5)*.18;
+ }
+ const albedo=new Uint8Array(total*4),normal=new Uint8Array(total*4),rough=new Uint8Array(total*4),ao=new Uint8Array(total*4);
+ for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+  const i=y*size+x,l=height[y*size+((x+size-1)%size)],r=height[y*size+((x+1)%size)],d=height[((y+size-1)%size)*size+x],u=height[((y+1)%size)*size+x];
+  const nx=-(r-l)*3,ny=-(u-d)*3,nz=1,inv=1/Math.hypot(nx,ny,nz),shade=Math.round(255*(.76+height[i]*.24));
+  albedo.set([shade,shade,shade,255],i*4);
+  normal.set([Math.round((nx*inv*.5+.5)*255),Math.round((ny*inv*.5+.5)*255),Math.round((nz*inv*.5+.5)*255),255],i*4);
+  const rv=Math.round(255*(.58+height[i]*.38)),av=Math.round(255*(.76+height[i]*.2));
+  rough.set([rv,rv,rv,255],i*4);ao.set([av,av,av,255],i*4);
+ }
+ const texture=(data,colorSpace=THREE.NoColorSpace)=>{
+  const t=new THREE.DataTexture(data,size,size,THREE.RGBAFormat,THREE.UnsignedByteType);
+  t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(2,2);t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.colorSpace=colorSpace;t.needsUpdate=true;return t;
+ };
+ return {map:texture(albedo,THREE.SRGBColorSpace),normalMap:texture(normal),roughnessMap:texture(rough),aoMap:texture(ao)};
+}
+function addFresnelRim(material){
+ material.onBeforeCompile=(shader)=>{
+  shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vTLFViewPosition;');
+  shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvTLFViewPosition=-(modelViewMatrix*vec4(transformed,1.0)).xyz;');
+  shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vTLFViewPosition;');
+  shader.fragmentShader=shader.fragmentShader.replace('#include <output_fragment>',
+   'float tlfFresnel=pow(1.0-max(dot(normalize(normal),normalize(vTLFViewPosition)),0.0),3.0); outgoingLight+=vec3(0.12,0.17,0.22)*tlfFresnel*0.22;\n#include <output_fragment>');
+ };
+ material.customProgramCacheKey=()=>'tlf-fresnel-v1';
+}
+
+function mat(name,color,rough=.9,metal=0,extra={}){
+ if(mats[name])return mats[name];
+ const foliage=/leaf/i.test(name),options={color,roughness:rough,metalness:metal,...extra};
+ const m=foliage?new THREE.MeshPhysicalMaterial({...options,sheen:.22,sheenRoughness:.9,thickness:.35,transmission:.025,attenuationColor:new THREE.Color(color),attenuationDistance:.8}):new THREE.MeshStandardMaterial(options);
+ if(rough>=.58&&!extra.emissive){const maps=makeNoiseMaps(name);m.map=maps.map;m.normalMap=maps.normalMap;m.roughnessMap=maps.roughnessMap;m.aoMap=maps.aoMap;m.normalScale.set(.28,.28);m.aoMapIntensity=.32;}
+ if(/wall|bark|leaf|templeStone|wellstone|stoneTop|debris/i.test(name))addFresnelRim(m);
+ mats[name]=m;return m;
+}
+function addMesh(geo,material,parent=scene,pos=[0,0,0],rot=[0,0,0],scale=[1,1,1]){if(geo.attributes.uv&&!geo.attributes.uv2)geo.setAttribute("uv2",geo.attributes.uv.clone());const o=new THREE.Mesh(geo,material);o.position.set(...pos);o.rotation.set(...rot);o.scale.set(...scale);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
 function box(parent,pos,size,material,rot=[0,0,0]){return addMesh(new THREE.BoxGeometry(...size),material,parent,pos,rot)}
 function cylinder(parent,pos,r1,r2,h,material,segments=10){return addMesh(new THREE.CylinderGeometry(r1,r2,h,segments),material,parent,pos)}
 function sphere(parent,pos,r,material,scale=[1,1,1]){return addMesh(new THREE.SphereGeometry(r,12,10),material,parent,pos,[0,0,0],scale)}
-function groundNoiseMaterial(){return new THREE.MeshStandardMaterial({color:0x34362d,roughness:1})}
+function groundNoiseMaterial(){return mat("soil-ground",0x34362d,1)}
 function showToast(message,ms=2600){ui.toast.textContent=message;ui.toast.classList.add('show');clearTimeout(showToast.timer);showToast.timer=setTimeout(()=>ui.toast.classList.remove('show'),ms)}
 function setObjective(s){ui.objective.textContent=s}
 function makeHouse(x,z,w=8,d=7,variant=0){
@@ -170,7 +212,9 @@ function buildWorld(){
  const roadMat=mat('mudroad',0x292a26,1);const roadPts=[new THREE.Vector3(0,.012,17),new THREE.Vector3(-.5,.012,5),new THREE.Vector3(.1,.012,-12),new THREE.Vector3(-.35,.012,-30),new THREE.Vector3(0,.012,-55),new THREE.Vector3(1,.012,-75)];
  const road=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(roadPts),90,3.7,8,false),roadMat);road.receiveShadow=true;scene.add(road);
  const verge=mat('verge',0x34392e,1);
- for(let i=0;i<180;i++){const x=rand(-28,28),z=rand(-88,24);if(Math.abs(x)<5&&z<15&&z>-75)continue;const h=rand(.12,.48);const tuft=addMesh(new THREE.ConeGeometry(.05,h,4),verge,scene,[x,h/2,z],[rand(-.15,.15),rand(0,6),rand(-.15,.15)]);tuft.castShadow=false;}
+ const grassGeometry=new THREE.ConeGeometry(.055,.42,5),grassInstances=new THREE.InstancedMesh(grassGeometry,verge,180),grassDummy=new THREE.Object3D();let grassCount=0;
+ for(let i=0;i<180;i++){const x=rand(-28,28),z=rand(-88,24);if(Math.abs(x)<5&&z<15&&z>-75)continue;grassDummy.position.set(x,rand(.08,.24),z);grassDummy.rotation.set(rand(-.15,.15),rand(0,6),rand(-.15,.15));const h=rand(.45,1.2);grassDummy.scale.set(rand(.7,1.3),h,rand(.7,1.3));grassDummy.updateMatrix();grassInstances.setMatrixAt(grassCount++,grassDummy.matrix);}
+ grassInstances.count=grassCount;grassInstances.instanceMatrix.needsUpdate=true;grassInstances.castShadow=false;grassInstances.receiveShadow=true;scene.add(grassInstances);
  // village structures
  makeHouse(-10,-7,8,7,0);makeHouse(11,-15,9,8,1);makeHouse(-12,-31,9,8,2);makeHouse(12,-38,8,7,0);
  makeTree(-21,-8,1.5);makeTree(20,-19,1.6);makeTree(-22,-32,1.4);makeTree(22,-45,1.7);makeTree(-8,-56,1.15);makeTree(12,-65,1.25);makeTree(-29,-54,1.7);makeTree(29,-11,1.5);
