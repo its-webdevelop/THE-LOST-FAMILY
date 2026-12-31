@@ -1,0 +1,30 @@
+name: Godot Native Build
+
+on:
+  push:
+    branches: [godot-rebuild]
+  pull_request:
+    branches: [godot-rebuild]
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.4.1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Import project and validate scripts
+        run: godot --headless --editor --path . --quit
+      - name: Run headless smoke test
+        run: godot --headless --path . --quit-after 5
+      - name: Package native Godot source
+        run: |
+          mkdir -p build
+          zip -r build/the-lost-family-godot-source.zip project.godot scenes scripts README.md
+      - name: Upload project package
+        uses: actions/upload-artifact@v4
+        with:
+          name: the-lost-family-godot-project
+          path: build/the-lost-family-godot-source.zip
