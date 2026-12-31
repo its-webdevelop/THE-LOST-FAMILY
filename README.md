@@ -37,3 +37,8 @@ The browser renderer uses low-cost approximations where full real-time effects a
 - `assets/blender/README.md` — Blender-to-GLB workflow.
 - `.github/workflows/deploy-pages.yml` — deploys the browser game to GitHub Pages.
 - `.github/workflows/validate-browser.yml` — checks browser JavaScript syntax.
+
+
+## Native Godot rebuild
+
+A separate native-engine implementation is being developed on the `godot-rebuild` branch. The original browser project on `main` is preserved. The new branch contains a Godot 4 project with physics-based first-person movement, a flashlight, interactable clues, an atmospheric village blockout, and an enemy patrol/chase foundation. This is an early playable foundation, not yet the finished three-chapter release.
