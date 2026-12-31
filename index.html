@@ -427,7 +427,7 @@ function updateHunter(dt){
  if((dist<19&&canSee)||hearsPlayer)hunterMode='chasing';
  else if(dist>27&&hunterMode==='chasing')hunterMode='searching';
  if(hunterMode==='chasing'&&dist>.1){
-  hunter.lookAt(player.pos.x,0,player.pos.z);
+  hunter.rotation.y=Math.atan2(-delta.x,-delta.z);
   hunter.position.addScaledVector(toward,(dist<8?3.25:2.25)*dt);
  }else{
   hunter.position.x=17+Math.sin(clock.elapsedTime*.32)*1.4;
