@@ -396,10 +396,28 @@ function makeParticleField(count,kind){
  const points=new THREE.Points(geo,material);points.frustumCulled=false;scene.add(points);return {points,uniform:material.uniforms.uTime};
 }
 function buildGPUAtmospherics(){gpuDust=makeParticleField(720,'dust');gpuMist=makeParticleField(520,'mist');}
+function waterReflectionResolution(){
+ const mobile=innerWidth<760||/Android|iPhone|iPad/i.test(navigator.userAgent);
+ if(graphicsPreset==='Performance')return mobile?192:256;
+ if(graphicsPreset==='Cinematic')return mobile?512:1024;
+ if(graphicsPreset==='Balanced')return mobile?384:640;
+ return mobile?256:512;
+}
+function resizeWaterReflection(){
+ if(!waterReflector||!waterReflector.getRenderTarget)return;
+ const size=waterReflectionResolution(),target=waterReflector.getRenderTarget();
+ if(target&&target.width!==size)target.setSize(size,size);
+}
 function createWaterFeature(){
- const geometry=new THREE.PlaneGeometry(14,10);
- if(Reflector){try{waterReflector=new Reflector(geometry,{clipBias:.002,textureWidth:384,textureHeight:384,color:0x607586});waterReflector.rotation.x=-Math.PI/2;waterReflector.position.set(18,.035,-58);scene.add(waterReflector);}catch(e){console.warn('Planar reflection unavailable:',e);}}
- if(!waterReflector){const fallback=new THREE.Mesh(geometry,new THREE.MeshPhysicalMaterial({color:0x253d49,metalness:.28,roughness:.2,transparent:true,opacity:.78,clearcoat:.8,clearcoatRoughness:.1}));fallback.rotation.x=-Math.PI/2;fallback.position.set(18,.035,-58);scene.add(fallback);}
+ const geometry=new THREE.PlaneGeometry(14,10,48,36);
+ if(Reflector){try{
+  const resolution=waterReflectionResolution();
+  waterReflector=new Reflector(geometry,{clipBias:.0015,textureWidth:resolution,textureHeight:resolution,color:0x849bb0});
+  waterReflector.name='VillagePond_PlanarReflection';waterReflector.rotation.x=-Math.PI/2;waterReflector.position.set(18,.035,-58);
+  waterReflector.material.depthWrite=true;waterReflector.material.transparent=false;
+  scene.add(waterReflector);
+ }catch(e){console.warn('Planar reflection unavailable:',e);}}
+ if(!waterReflector){const fallback=new THREE.Mesh(geometry,new THREE.MeshPhysicalMaterial({name:'Pond_PBR_Fallback',color:0x253d49,metalness:.32,roughness:.16,transparent:true,opacity:.82,clearcoat:.9,clearcoatRoughness:.08,envMapIntensity:1.1}));fallback.rotation.x=-Math.PI/2;fallback.position.set(18,.035,-58);scene.add(fallback);}
  const causticMat=new THREE.ShaderMaterial({
   uniforms:{uTime:{value:0}},
   vertexShader:'varying vec2 vUv;varying vec3 vWorld;void main(){vUv=uv;vec4 w=modelMatrix*vec4(position,1.0);vWorld=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}',
@@ -606,6 +624,7 @@ function animate(){
  };
  requestAnimationFrame(frame);
 }
+window.addEventListener('resize',()=>resizeWaterReflection());
 function cycleGraphics(){
  const order=['Auto','Performance','Balanced','Cinematic'];
  graphicsPreset=order[(order.indexOf(graphicsPreset)+1)%order.length];
@@ -617,6 +636,7 @@ function cycleGraphics(){
  renderer.toneMappingExposure=graphicsPreset==='Cinematic'?1.18:graphicsPreset==='Performance'?1.06:1.12;
  if(bloomPass)bloomPass.strength=graphicsPreset==='Performance'?.22:graphicsPreset==='Cinematic'?.58:.42;
  if(composer)composer.setSize(innerWidth,innerHeight);
+ resizeWaterReflection();
  showToast('Graphics preset: '+graphicsPreset,1800);
 }
 function startGame(){
