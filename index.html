@@ -527,7 +527,9 @@ function buildWorld(){
  // ambient detail: bones, broken cart, rocks
  const stone=mat('debris',0x46443b,1),rust=mat('cart',0x332b22,1);
  for(let i=0;i<25;i++){const x=rand(-18,18),z=rand(-70,10);if(Math.abs(x)<5)continue;const r=addMesh(new THREE.DodecahedronGeometry(rand(.18,.5),0),stone,scene,[x,rand(.12,.27),z],[rand(0,2),rand(0,3),rand(0,2)],[1,.55,.8]);r.castShadow=false;}
- makeAbandonedVan(15,0,-5);\n buildHunter();\n // watcher hidden until clue found
+ makeAbandonedVan(15,0,-5);
+ buildHunter();
+ // watcher hidden until clue found
  watcher=new THREE.Group();watcher.visible=false;scene.add(watcher);
  const shadow=mat('watcherBody',0x030507,1,0,{emissive:0x020405});const head= sphere(watcher,[0,2.65,0],.32,shadow,[.85,1.15,.8]);const torso=addMesh(new THREE.CapsuleGeometry(.34,.95,4,8),shadow,watcher,[0,1.55,0]);torso.scale.set(.9,1.1,.55);
  for(const x of [-.16,.16]){const leg=addMesh(new THREE.CylinderGeometry(.09,.12,1.1,7),shadow,watcher,[x,.55,0]);}
