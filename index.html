@@ -86,7 +86,7 @@ const {EffectComposer,RenderPass,UnrealBloomPass,SSAOPass,ShaderPass,AfterimageP
 const $=id=>document.getElementById(id);
 const ui={menu:$('menu'),pause:$('pause'),journal:$('journal'),objective:$('objectiveText'),prompt:$('prompt'),toast:$('toast'),game:$('game')};
 let scene,camera,renderer,clock,flashlight,watcher,watcherLight,gate,gateBars=[],audioCtx=null,ambience=null;
-let atmosphereDome,cloudDome,gpuDust,gpuMist,waterCaustics,waterReflector,composer,ssaoPass,ssrPass,afterimagePass,bloomPass,skyTimeUniform,cloudTimeUniform,causticTimeUniform;
+let atmosphereDome,cloudDome,gpuDust,gpuMist,waterCaustics,waterReflector,composer,ssaoPass,ssrPass,afterimagePass,bloomPass,colorGradePass,skyTimeUniform,cloudTimeUniform,causticTimeUniform;
 let started=false,paused=false,journalOpen=false,audioOn=true,flashOn=true,hasDiary=false,hasKey=false,gateOpen=false,watcherAwake=false,watcherSeen=false,chapterDone=false;
 const keys={},interactables=[],colliders=[],decor=[],effects=[];
 const player={pos:new THREE.Vector3(0,0,7),yaw:0,pitch:0,velocity:new THREE.Vector3(),speed:4.2,run:6.5,sanity:100};
@@ -249,9 +249,9 @@ function createWaterFeature(){
  for(let i=0;i<24;i++){const a=i/24*Math.PI*2,x=18+Math.cos(a)*7.2,z=-58+Math.sin(a)*5.2;addMesh(new THREE.DodecahedronGeometry(rand(.16,.34),0),shore,scene,[x,.08,z],[rand(0,2),rand(0,4),rand(0,2)]);}
 }
 const ColorGradeShader={
- uniforms:{tDiffuse:{value:null},uContrast:{value:1.08},uSaturation:{value:.88},uWarmth:{value:.035},uExposure:{value:1.02}},
+ uniforms:{tDiffuse:{value:null},uContrast:{value:1.1},uSaturation:{value:.84},uWarmth:{value:.025},uExposure:{value:1.025},uVignette:{value:.24},uGrain:{value:.012},uTime:{value:0}},
  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
- fragmentShader:'uniform sampler2D tDiffuse;uniform float uContrast;uniform float uSaturation;uniform float uWarmth;uniform float uExposure;varying vec2 vUv;void main(){vec4 c=texture2D(tDiffuse,vUv);vec3 col=c.rgb*uExposure;float l=dot(col,vec3(.2126,.7152,.0722));col=mix(vec3(l),col,uSaturation);col=(col-.5)*uContrast+.5;col+=vec3(uWarmth*.65,uWarmth*.16,-uWarmth*.48);col=max(col,vec3(0.0));col=col/(vec3(1.0)+col*.08);gl_FragColor=vec4(col,c.a);}'
+ fragmentShader:'uniform sampler2D tDiffuse;uniform float uContrast;uniform float uSaturation;uniform float uWarmth;uniform float uExposure;uniform float uVignette;uniform float uGrain;uniform float uTime;varying vec2 vUv;float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7))+uTime*17.0)*43758.5453);}void main(){vec4 c=texture2D(tDiffuse,vUv);vec3 col=c.rgb*uExposure;float l=dot(col,vec3(.2126,.7152,.0722));col=mix(vec3(l),col,uSaturation);col=(col-.5)*uContrast+.5;col+=vec3(uWarmth*.65,uWarmth*.16,-uWarmth*.48);float shadowMask=1.0-smoothstep(.12,.72,l);col+=vec3(-.006,.002,.014)*shadowMask;float highlightMask=smoothstep(.55,.95,l);col+=vec3(.012,.006,-.004)*highlightMask;float vignette=1.0-uVignette*smoothstep(.28,.78,distance(vUv,vec2(.5)));col*=vignette;col+=(hash(gl_FragCoord.xy)-.5)*uGrain;col=max(col,vec3(0.0));col=col/(vec3(1.0)+col*.08);gl_FragColor=vec4(col,c.a);}'
 };
 function setupPostProcessing(){
  if(!EffectComposer||!RenderPass||!ShaderPass)return;
@@ -261,8 +261,8 @@ function setupPostProcessing(){
   if(SSAOPass&&highQuality){try{ssaoPass=new SSAOPass(scene,camera,Math.floor(innerWidth*.7),Math.floor(innerHeight*.7));ssaoPass.kernelRadius=10;ssaoPass.minDistance=.004;ssaoPass.maxDistance=.13;composer.addPass(ssaoPass);}catch(e){console.warn('SSAO disabled:',e);ssaoPass=null;}}
   if(SSRPass&&highQuality&&waterReflector){try{ssrPass=new SSRPass({renderer,scene,camera,width:innerWidth,height:innerHeight,groundReflector:null,selects:null,bouncing:false});ssrPass.maxDistance=10;ssrPass.opacity=.22;ssrPass.thickness=.018;ssrPass.blur=true;composer.addPass(ssrPass);}catch(e){console.warn('SSR disabled:',e);ssrPass=null;}}
   if(AfterimagePass&&highQuality){try{afterimagePass=new AfterimagePass();afterimagePass.uniforms.damp.value=.88;composer.addPass(afterimagePass);}catch(e){console.warn('Motion blur disabled:',e);}}
-  if(UnrealBloomPass){bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.42,.32,.82);composer.addPass(bloomPass);}
-  composer.addPass(new ShaderPass(ColorGradeShader));composer.setSize(innerWidth,innerHeight);
+  if(UnrealBloomPass){bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.48,.28,.86);composer.addPass(bloomPass);}
+  colorGradePass=new ShaderPass(ColorGradeShader);composer.addPass(colorGradePass);composer.setSize(innerWidth,innerHeight);
  }catch(e){console.warn('Post-processing fallback:',e);composer=null;}
 }
 function loadBlenderGLB(url,options={}){
@@ -385,6 +385,7 @@ function animate(){
  if(gpuDust){gpuDust.points.position.set(player.pos.x,0,player.pos.z);gpuDust.uniform.value=t;}
  if(gpuMist){gpuMist.points.position.set(player.pos.x,0,player.pos.z);gpuMist.uniform.value=t;}
  if(causticTimeUniform)causticTimeUniform.value=t;
+ if(colorGradePass)colorGradePass.uniforms.uTime.value=t;
  if(composer)composer.render();else renderer.render(scene,camera);
 }
 function startGame(){started=true;ui.menu.style.display='none';paused=false;clock.start();startAudio();if(innerWidth>700)renderer.domElement.requestPointerLock?.();showToast('The village is silent. Keep moving.',3000);animate()}
