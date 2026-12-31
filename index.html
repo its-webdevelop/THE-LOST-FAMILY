@@ -204,6 +204,78 @@ function buildTemple(){
  addInteractable({name:'Temple gate',kind:'gate',pos:[0,0,-44.5],range:4});
  gate=g;
 }
+
+function buildAtmosphere(){
+ const skyMat=new THREE.ShaderMaterial({
+  uniforms:{uSunDir:{value:new THREE.Vector3(-.35,.72,-.45).normalize()}},
+  vertexShader:'varying vec3 vSkyDir; void main(){vSkyDir=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+  fragmentShader:'uniform vec3 uSunDir;varying vec3 vSkyDir;void main(){vec3 d=normalize(vSkyDir);float mu=max(dot(d,normalize(uSunDir)),0.0);float horizon=pow(1.0-clamp(abs(d.y),0.0,1.0),2.2);vec3 zenith=vec3(.012,.022,.043);vec3 horizonCol=vec3(.105,.145,.19);float rayleigh=.22+.78*pow(max(d.y*.5+.5,0.0),1.7);float mie=pow(mu,28.0)*.36+pow(mu,5.0)*.035;vec3 col=mix(horizonCol,zenith,rayleigh);col+=vec3(.22,.25,.30)*horizon*.42+vec3(.62,.55,.42)*mie;gl_FragColor=vec4(col,1.0);}',
+  side:THREE.BackSide,depthWrite:false
+ });
+ atmosphereDome=new THREE.Mesh(new THREE.SphereGeometry(1,32,24),skyMat);atmosphereDome.scale.setScalar(145);atmosphereDome.frustumCulled=false;scene.add(atmosphereDome);
+ const cloudMat=new THREE.ShaderMaterial({
+  uniforms:{uTime:{value:0},uCoverage:{value:.56}},
+  vertexShader:'varying vec3 vCloudDir;void main(){vCloudDir=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+  fragmentShader:'uniform float uTime;uniform float uCoverage;varying vec3 vCloudDir;float h(vec3 p){p=fract(p*.3183099+vec3(.1,.2,.3));p*=17.0;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}float n(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z);}void main(){vec3 d=normalize(vCloudDir);vec3 p=d*5.2+vec3(uTime*.012,0.0,uTime*.006);float f=n(p)*.58+n(p*2.05)*.28+n(p*4.1)*.14;float band=smoothstep(-.08,.32,d.y)*(1.0-smoothstep(.72,.94,d.y));float cloud=smoothstep(uCoverage,uCoverage+.18,f)*band;vec3 col=mix(vec3(.12,.16,.20),vec3(.31,.34,.37),clamp(f,0.0,1.0));gl_FragColor=vec4(col,cloud*.30);}',
+  transparent:true,depthWrite:false,side:THREE.BackSide
+ });
+ cloudDome=new THREE.Mesh(new THREE.SphereGeometry(1,32,24),cloudMat);cloudDome.scale.setScalar(120);cloudDome.frustumCulled=false;scene.add(cloudDome);cloudTimeUniform=cloudMat.uniforms.uTime;
+}
+function makeParticleField(count,kind){
+ const positions=new Float32Array(count*3),sizes=new Float32Array(count),seeds=new Float32Array(count);
+ for(let i=0;i<count;i++){positions[i*3]=rand(-24,24);positions[i*3+1]=kind==='mist'?rand(.15,2.7):rand(-1,5);positions[i*3+2]=rand(-44,12);sizes[i]=kind==='mist'?rand(12,34):rand(1.1,3.8);seeds[i]=Math.random();}
+ const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(positions,3));geo.setAttribute('aSize',new THREE.BufferAttribute(sizes,1));geo.setAttribute('aSeed',new THREE.BufferAttribute(seeds,1));
+ const material=new THREE.ShaderMaterial({
+  uniforms:{uTime:{value:0},uTint:{value:kind==='mist'?new THREE.Color(0x9baebe):new THREE.Color(0xd4c6a5)},uAlpha:{value:kind==='mist'?.075:.20}},
+  vertexShader:'uniform float uTime;attribute float aSize;attribute float aSeed;varying float vFade;void main(){vec3 p=position;p.x+=sin(uTime*.12+aSeed*6.283)*.72;p.y+=sin(uTime*.17+aSeed*9.0)*.12;p.z+=cos(uTime*.09+aSeed*7.0)*.45;vec4 mv=modelViewMatrix*vec4(p,1.0);gl_Position=projectionMatrix*mv;gl_PointSize=clamp(aSize*(100.0/max(1.0,-mv.z)),1.0,36.0);vFade=1.0-smoothstep(28.0,54.0,-mv.z);}',
+  fragmentShader:'uniform vec3 uTint;uniform float uAlpha;varying float vFade;void main(){vec2 q=gl_PointCoord-.5;float r=length(q);float a=(1.0-smoothstep(.12,.5,r))*uAlpha*vFade;gl_FragColor=vec4(uTint,a);}',
+  transparent:true,depthWrite:false,blending:THREE.AdditiveBlending
+ });
+ const points=new THREE.Points(geo,material);points.frustumCulled=false;scene.add(points);return {points,uniform:material.uniforms.uTime};
+}
+function buildGPUAtmospherics(){gpuDust=makeParticleField(720,'dust');gpuMist=makeParticleField(520,'mist');}
+function createWaterFeature(){
+ const geometry=new THREE.PlaneGeometry(14,10);
+ if(Reflector){try{waterReflector=new Reflector(geometry,{clipBias:.002,textureWidth:512,textureHeight:512,color:0x607586});waterReflector.rotation.x=-Math.PI/2;waterReflector.position.set(18,.035,-58);scene.add(waterReflector);}catch(e){console.warn('Planar reflection unavailable:',e);}}
+ if(!waterReflector){const fallback=new THREE.Mesh(geometry,new THREE.MeshPhysicalMaterial({color:0x253d49,metalness:.28,roughness:.2,transparent:true,opacity:.78,clearcoat:.8,clearcoatRoughness:.1}));fallback.rotation.x=-Math.PI/2;fallback.position.set(18,.035,-58);scene.add(fallback);}
+ const causticMat=new THREE.ShaderMaterial({
+  uniforms:{uTime:{value:0}},
+  vertexShader:'varying vec2 vUv;varying vec3 vWorld;void main(){vUv=uv;vec4 w=modelMatrix*vec4(position,1.0);vWorld=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}',
+  fragmentShader:'uniform float uTime;varying vec2 vUv;varying vec3 vWorld;void main(){vec2 p=vUv*vec2(13.0,9.0);float a=sin(p.x+sin(p.y*1.3+uTime*.7)*1.7+uTime*.4);float b=sin(p.y*1.15+sin(p.x*1.1-uTime*.6)*1.5-uTime*.5);float c=sin((p.x+p.y)*1.55+uTime*.45);float lines=pow(max(0.0,a*b*c),5.0);vec3 viewDir=normalize(cameraPosition-vWorld);float fresnel=pow(1.0-abs(dot(vec3(0,1,0),viewDir)),3.0);float alpha=lines*.24+fresnel*.10;gl_FragColor=vec4(vec3(.24,.48,.58)*(lines*.65+fresnel*.28),alpha);}',
+  transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide
+ });
+ waterCaustics=new THREE.Mesh(new THREE.PlaneGeometry(14,10),causticMat);waterCaustics.rotation.x=-Math.PI/2;waterCaustics.position.set(18,.047,-58);scene.add(waterCaustics);causticTimeUniform=causticMat.uniforms.uTime;
+ const shore=mat('shore-stone',0x4a4a40,1);
+ for(let i=0;i<24;i++){const a=i/24*Math.PI*2,x=18+Math.cos(a)*7.2,z=-58+Math.sin(a)*5.2;addMesh(new THREE.DodecahedronGeometry(rand(.16,.34),0),shore,scene,[x,.08,z],[rand(0,2),rand(0,4),rand(0,2)]);}
+}
+const ColorGradeShader={
+ uniforms:{tDiffuse:{value:null},uContrast:{value:1.08},uSaturation:{value:.88},uWarmth:{value:.035},uExposure:{value:1.02}},
+ vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+ fragmentShader:'uniform sampler2D tDiffuse;uniform float uContrast;uniform float uSaturation;uniform float uWarmth;uniform float uExposure;varying vec2 vUv;void main(){vec4 c=texture2D(tDiffuse,vUv);vec3 col=c.rgb*uExposure;float l=dot(col,vec3(.2126,.7152,.0722));col=mix(vec3(l),col,uSaturation);col=(col-.5)*uContrast+.5;col+=vec3(uWarmth*.65,uWarmth*.16,-uWarmth*.48);col=max(col,vec3(0.0));col=col/(vec3(1.0)+col*.08);gl_FragColor=vec4(col,c.a);}'
+};
+function setupPostProcessing(){
+ if(!EffectComposer||!RenderPass||!ShaderPass)return;
+ try{
+  composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));
+  const highQuality=(navigator.deviceMemory||4)>=4&&innerWidth>900;
+  if(SSAOPass&&highQuality){try{ssaoPass=new SSAOPass(scene,camera,Math.floor(innerWidth*.7),Math.floor(innerHeight*.7));ssaoPass.kernelRadius=10;ssaoPass.minDistance=.004;ssaoPass.maxDistance=.13;composer.addPass(ssaoPass);}catch(e){console.warn('SSAO disabled:',e);ssaoPass=null;}}
+  if(SSRPass&&highQuality&&waterReflector){try{ssrPass=new SSRPass({renderer,scene,camera,width:innerWidth,height:innerHeight,groundReflector:null,selects:null,bouncing:false});ssrPass.maxDistance=10;ssrPass.opacity=.22;ssrPass.thickness=.018;ssrPass.blur=true;composer.addPass(ssrPass);}catch(e){console.warn('SSR disabled:',e);ssrPass=null;}}
+  if(AfterimagePass&&highQuality){try{afterimagePass=new AfterimagePass();afterimagePass.uniforms.damp.value=.88;composer.addPass(afterimagePass);}catch(e){console.warn('Motion blur disabled:',e);}}
+  if(UnrealBloomPass){bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.42,.32,.82);composer.addPass(bloomPass);}
+  composer.addPass(new ShaderPass(ColorGradeShader));composer.setSize(innerWidth,innerHeight);
+ }catch(e){console.warn('Post-processing fallback:',e);composer=null;}
+}
+function loadBlenderGLB(url,options={}){
+ if(!GLTFLoader){console.warn('GLB loader is unavailable because its CDN module did not load.');return;}
+ const loader=new GLTFLoader();
+ loader.load(url,gltf=>{
+  const model=gltf.scene;model.position.set(options.x||0,options.y||0,options.z||0);model.scale.setScalar(options.scale||1);
+  model.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;if(node.geometry.attributes.uv&&!node.geometry.attributes.uv2)node.geometry.setAttribute('uv2',node.geometry.attributes.uv.clone());}});
+  scene.add(model);if(options.onLoad)options.onLoad(model);
+ },undefined,error=>console.error('Could not load Blender-exported GLB:',url,error));
+}
+window.TLFLoadBlenderGLB=loadBlenderGLB;
+
 function buildWorld(){
  scene=new THREE.Scene();scene.background=new THREE.Color(0x080d14);scene.fog=new THREE.FogExp2(0x111923,.022);
  camera=new THREE.PerspectiveCamera(74,innerWidth/innerHeight,.08,180);camera.rotation.order='YXZ';camera.position.set(0,1.68,7);scene.add(camera);
