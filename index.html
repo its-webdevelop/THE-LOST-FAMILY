@@ -62,6 +62,7 @@ h1{font-family:Georgia,serif;font-weight:400;letter-spacing:.1em;font-size:clamp
 <div id="menu"><div class="panel"><div class="eyebrow">A first-person psychological horror experience</div><h1>THE LOST<br>FAMILY</h1><p class="subtitle">Some memories should remain buried.</p><div class="rule"></div><p class="story">You are Ayush. A photograph brought you to a village that vanished from every map. The road is empty, the homes are silent, and someone is watching from the fog. Find the truth. Do not trust what you see.</p><div class="controls"><div><b>W A S D</b> &nbsp;Move</div><div><b>MOUSE</b> &nbsp;Look around</div><div><b>E</b> &nbsp;Interact / read</div><div><b>F</b> &nbsp;Flashlight</div><div><b>SHIFT</b> &nbsp;Run</div><div><b>ESC</b> &nbsp;Pause</div></div><button class="action" id="startBtn">Enter the village</button><button class="action secondary" id="audioBtn">Audio: on</button><div class="credit">An independent project · Chapter 1 prototype</div></div></div>
 <div id="pause"><div class="panel"><div class="eyebrow">The village is waiting</div><h1 style="font-size:38px">PAUSED</h1><p class="story" style="margin:0 auto 22px">Take a breath. The silence will still be here.</p><button class="action" id="resumeBtn">Return</button><button class="action secondary" id="restartBtn">Restart</button></div></div>
 <div id="journal"><div class="paper"><div class="eyebrow" id="paperTag">A page from the past</div><h2 id="paperTitle">The Diary</h2><p id="paperText"></p><button class="action" id="closeJournal">Close</button></div></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 <script type="module">
 let THREE;
 try {
@@ -76,9 +77,16 @@ try {
   }
 }
 
+const addonBase="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/";
+const addonPaths={EffectComposer:"postprocessing/EffectComposer.js",RenderPass:"postprocessing/RenderPass.js",UnrealBloomPass:"postprocessing/UnrealBloomPass.js",SSAOPass:"postprocessing/SSAOPass.js",ShaderPass:"postprocessing/ShaderPass.js",AfterimagePass:"postprocessing/AfterimagePass.js",SSRPass:"postprocessing/SSRPass.js",Reflector:"objects/Reflector.js",GLTFLoader:"loaders/GLTFLoader.js"};
+const addonModules={};
+await Promise.all(Object.entries(addonPaths).map(async([key,path])=>{try{addonModules[key]=await import(addonBase+path)}catch(error){console.warn("Optional effect unavailable:",key,error);addonModules[key]=null}}));
+const {EffectComposer,RenderPass,UnrealBloomPass,SSAOPass,ShaderPass,AfterimagePass,SSRPass,Reflector,GLTFLoader}=Object.fromEntries(Object.entries(addonModules).map(([k,v])=>[k,v?.[k]||null]));
+
 const $=id=>document.getElementById(id);
 const ui={menu:$('menu'),pause:$('pause'),journal:$('journal'),objective:$('objectiveText'),prompt:$('prompt'),toast:$('toast'),game:$('game')};
 let scene,camera,renderer,clock,flashlight,watcher,watcherLight,gate,gateBars=[],audioCtx=null,ambience=null;
+let atmosphereDome,cloudDome,gpuDust,gpuMist,waterCaustics,waterReflector,composer,ssaoPass,ssrPass,afterimagePass,bloomPass,skyTimeUniform,cloudTimeUniform,causticTimeUniform;
 let started=false,paused=false,journalOpen=false,audioOn=true,flashOn=true,hasDiary=false,hasKey=false,gateOpen=false,watcherAwake=false,watcherSeen=false,chapterDone=false;
 const keys={},interactables=[],colliders=[],decor=[],effects=[];
 const player={pos:new THREE.Vector3(0,0,7),yaw:0,pitch:0,velocity:new THREE.Vector3(),speed:4.2,run:6.5,sanity:100};
