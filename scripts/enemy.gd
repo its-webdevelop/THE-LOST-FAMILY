@@ -12,6 +12,7 @@ var patrol_points: Array[Vector3] = []
 var patrol_index := 0
 var search_timer := 0.0
 var lost_sight_timer := 0.0
+var attack_cooldown := 0.0
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var body_mesh: MeshInstance3D
 var eye_light: OmniLight3D
@@ -61,6 +62,8 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= gravity * delta
+	if attack_cooldown > 0.0:
+		attack_cooldown -= delta
 	if player == null or not is_instance_valid(player):
 		move_and_slide()
 		return
@@ -88,11 +91,18 @@ func _physics_process(delta: float) -> void:
 			if search_timer <= 0.0:
 				state = State.PATROL
 	move_and_slide()
+	if global_position.distance_to(player.global_position) < 1.25 and attack_cooldown <= 0.0:
+		attack_cooldown = 1.15
+		if player.has_method("take_damage"):
+			player.take_damage(25)
 
 func _can_see_player() -> bool:
 	var offset: Vector3 = player.global_position + Vector3.UP * 1.1 - global_position - Vector3.UP * 1.35
 	var distance := offset.length()
-	if distance > sight_distance:
+	var effective_range := sight_distance
+	if player.get("is_crouching") == true:
+		effective_range *= 0.55
+	if distance > effective_range:
 		return false
 	var forward := -global_transform.basis.z
 	if rad_to_deg(acos(clampf(forward.normalized().dot(offset.normalized()), -1.0, 1.0))) > sight_angle:
